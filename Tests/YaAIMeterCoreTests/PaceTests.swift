@@ -33,4 +33,14 @@ final class PaceTests: XCTestCase {
         let reset = Date(timeIntervalSince1970: 1_000_000)
         XCTAssertEqual(computePace(sevenDayUtilization: 30, resetsAt: reset, now: now(fractionElapsed: 0.5, reset: reset)), .headroom(20))
     }
+
+    func test_onTrack_atExactBoundariesPlusFiveAndMinusFive() {
+        // At 50% elapsed, expected utilization is 50.
+        // diff == +5 (utilization 55) and diff == -5 (utilization 45) must both be .onTrack
+        // because computePace uses strict > 5 / < -5 comparisons.
+        let reset = Date(timeIntervalSince1970: 1_000_000)
+        let n = now(fractionElapsed: 0.5, reset: reset)
+        XCTAssertEqual(computePace(sevenDayUtilization: 55, resetsAt: reset, now: n), .onTrack)
+        XCTAssertEqual(computePace(sevenDayUtilization: 45, resetsAt: reset, now: n), .onTrack)
+    }
 }

@@ -49,4 +49,19 @@ final class StoreTests: XCTestCase {
         await store.refresh()
         XCTAssertEqual(store.lastError, .tokenExpired)
     }
+
+    func test_refresh_errorClearsOnSubsequentSuccess() async {
+        let flag = Flag(true)   // first call throws, second succeeds
+        let store = Store(provider: StubProvider {
+            if await flag.get() { throw UsageError.network }
+            return makeSnapshot()
+        })
+        await store.refresh()                   // fails -> sets lastError
+        XCTAssertEqual(store.lastError, .network)
+        await flag.set(false)
+        await store.refresh()                   // succeeds -> lastError cleared
+        XCTAssertNil(store.lastError)
+        guard case .loaded(let snap) = store.state else { return XCTFail("expected loaded") }
+        XCTAssertEqual(snap.fiveHour?.utilization, 33)
+    }
 }

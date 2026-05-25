@@ -26,10 +26,17 @@ struct UsageResponse: Decodable {
     }
 
     func toSnapshot(now: Date) -> UsageSnapshot {
-        let iso = ISO8601DateFormatter()
+        func parseISO(_ s: String) -> Date? {
+            let withFrac = ISO8601DateFormatter()
+            withFrac.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+            if let d = withFrac.date(from: s) { return d }
+            let plain = ISO8601DateFormatter()
+            plain.formatOptions = [.withInternetDateTime]
+            return plain.date(from: s)
+        }
         func window(_ w: Window?) -> UsageSnapshot.Window? {
             guard let w, let util = w.utilization,
-                  let raw = w.resets_at, let date = iso.date(from: raw) else { return nil }
+                  let raw = w.resets_at, let date = parseISO(raw) else { return nil }
             return .init(utilization: util, resetsAt: date)
         }
         let seven = window(seven_day)

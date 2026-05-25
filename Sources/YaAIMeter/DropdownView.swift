@@ -23,7 +23,7 @@ struct DropdownView: View {
         }
         .padding(12)
         .frame(width: 280)
-        .task(id: "refresh-loop") {
+        .task(id: refreshSeconds) {
             await store.refresh()
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(refreshSeconds))
