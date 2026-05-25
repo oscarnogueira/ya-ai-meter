@@ -4,6 +4,20 @@ import YaAIMeterCore
 
 struct SettingsView: View {
     @ObservedObject var store: Store
+
+    var body: some View {
+        TabView {
+            GeneralSettingsView(store: store)
+                .tabItem { Label("General", systemImage: "gearshape") }
+            AboutView()
+                .tabItem { Label("About", systemImage: "info.circle") }
+        }
+        .frame(width: 380)
+    }
+}
+
+private struct GeneralSettingsView: View {
+    @ObservedObject var store: Store
     @AppStorage("menuBarContent") private var menuBarContentRaw = MenuBarContent.percentRemaining.rawValue
     @AppStorage("refreshSeconds") private var refreshSeconds = 90.0
     @State private var launchAtLogin = (SMAppService.mainApp.status == .enabled)
@@ -23,7 +37,6 @@ struct SettingsView: View {
             LabeledContent("Token") { Text(tokenStatus) }
         }
         .padding(20)
-        .frame(width: 360)
     }
 
     private var tokenStatus: String {
@@ -32,5 +45,34 @@ struct SettingsView: View {
         case .tokenExpired: return "Expired — run `claude login`"
         default: return "OK"
         }
+    }
+}
+
+private struct AboutView: View {
+    private var version: String {
+        let v = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String
+        return v ?? "0.1.0"
+    }
+
+    var body: some View {
+        VStack(spacing: 10) {
+            Image(systemName: "gauge.with.dots.needle.50percent")
+                .font(.system(size: 44))
+                .foregroundStyle(.tint)
+            Text("ya-ai-meter").font(.title2).bold()
+            Text("Version \(version)").font(.caption).foregroundStyle(.secondary)
+            Text("Lightweight menu-bar meter for Claude usage — 5h session, weekly limit, and pace, read from your Claude Code login.")
+                .font(.callout)
+                .multilineTextAlignment(.center)
+                .foregroundStyle(.secondary)
+                .padding(.horizontal)
+            Text("Usage data comes from an unofficial Anthropic endpoint and may change.")
+                .font(.caption2)
+                .multilineTextAlignment(.center)
+                .foregroundStyle(.tertiary)
+                .padding(.horizontal)
+        }
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
