@@ -379,7 +379,7 @@ git commit -m "feat: add formatting helpers (remaining %, color, countdown)"
 **Files:**
 - Create: `Sources/YaAIMeterCore/UsageResponse.swift`
 - Test: `Tests/YaAIMeterCoreTests/UsageResponseMappingTests.swift`
-- Fixtures: `Tests/YaAIMeterCoreTests/Fixtures/{normal,extra_disabled,extra_no_limit,missing_seven_day,error_expired}.json`
+- Fixtures: `Tests/YaAIMeterCoreTests/Fixtures/{normal,extra_disabled,extra_no_limit,missing_seven_day,null_resets_at,error_expired}.json`
 
 - [ ] **Step 1: Create fixtures**
 
@@ -415,6 +415,11 @@ git commit -m "feat: add formatting helpers (remaining %, color, countdown)"
 { "five_hour": { "utilization": 10, "resets_at": "2026-05-24T18:40:00Z" } }
 ```
 
+`Fixtures/null_resets_at.json` (window present but `resets_at` is null):
+```json
+{ "five_hour": { "utilization": 10, "resets_at": null }, "seven_day": { "utilization": 20, "resets_at": "2026-05-27T10:00:00Z" } }
+```
+
 `Fixtures/error_expired.json`:
 ```json
 { "error": { "message": "OAuth token expired" } }
@@ -441,7 +446,7 @@ final class UsageResponseMappingTests: XCTestCase {
         XCTAssertEqual(snap.sevenDay?.utilization, 81)
         XCTAssertEqual(snap.extraUsage?.usedDollars, 12.40)
         XCTAssertEqual(snap.extraUsage?.limitDollars, 50.0)
-        XCTAssertNotNil(snap.pace)   // ~38% elapsed, util 81 => ahead
+        XCTAssertNotNil(snap.pace)   // ~79% elapsed, within guard => pace computed
     }
 
     func test_extraDisabled_yieldsNilExtra() throws {
@@ -460,6 +465,12 @@ final class UsageResponseMappingTests: XCTestCase {
         XCTAssertNil(snap.sevenDay)
         XCTAssertNil(snap.pace)
         XCTAssertNotNil(snap.fiveHour)
+    }
+
+    func test_nullResetsAt_yieldsNilWindow() throws {
+        let snap = try UsageResponse.decode(try load("null_resets_at")).toSnapshot(now: fixedNow)
+        XCTAssertNil(snap.fiveHour)        // resets_at null => window dropped
+        XCTAssertNotNil(snap.sevenDay)     // sibling window still maps
     }
 
     func test_errorBody_isDetected() throws {
@@ -545,7 +556,7 @@ struct UsageResponse: Decodable {
 - [ ] **Step 5: Run to verify pass**
 
 Run: `swift test --filter UsageResponseMappingTests`
-Expected: PASS (6 tests).
+Expected: PASS (7 tests).
 
 - [ ] **Step 6: Commit**
 
@@ -860,7 +871,19 @@ git commit -m "feat: add Claude OAuth usage provider"
 import XCTest
 @testable import YaAIMeterCore
 
-private actor CallCounter { var count = 0; func bump() { count += 1 }; func value() -> Int { count } }
+// nonisolated free helper so closures don't capture MainActor state
+private func makeSnapshot() -> UsageSnapshot {
+    UsageSnapshot(fiveHour: .init(utilization: 33, resetsAt: .distantFuture),
+                  sevenDay: nil, extraUsage: nil, pace: nil, fetchedAt: Date())
+}
+
+// Sendable, mutable-across-tasks flag to drive failure without capturing a `var`
+private actor Flag {
+    private var value: Bool
+    init(_ v: Bool) { value = v }
+    func set(_ v: Bool) { value = v }
+    func get() -> Bool { value }
+}
 
 private struct StubProvider: UsageProvider {
     let id: ProviderID = .claude
@@ -870,26 +893,21 @@ private struct StubProvider: UsageProvider {
 
 @MainActor
 final class StoreTests: XCTestCase {
-    private func snapshot() -> UsageSnapshot {
-        UsageSnapshot(fiveHour: .init(utilization: 33, resetsAt: .distantFuture),
-                      sevenDay: nil, extraUsage: nil, pace: nil, fetchedAt: Date())
-    }
-
     func test_refresh_success_setsLoadedState() async {
-        let store = Store(provider: StubProvider { self.snapshot() })
+        let store = Store(provider: StubProvider { makeSnapshot() })
         await store.refresh()
         guard case .loaded(let snap) = store.state else { return XCTFail("expected loaded") }
         XCTAssertEqual(snap.fiveHour?.utilization, 33)
     }
 
     func test_refresh_failure_keepsLastGoodAndSetsError() async {
-        var shouldFail = false
+        let flag = Flag(false)
         let store = Store(provider: StubProvider {
-            if shouldFail { throw UsageError.network }
-            return self.snapshot()
+            if await flag.get() { throw UsageError.network }
+            return makeSnapshot()
         })
         await store.refresh()                 // succeeds -> cache
-        shouldFail = true
+        await flag.set(true)
         await store.refresh()                 // fails -> keep cache + error
         guard case .loaded(let snap) = store.state else { return XCTFail("expected cached loaded") }
         XCTAssertEqual(snap.fiveHour?.utilization, 33)
@@ -984,12 +1002,13 @@ import SwiftUI
 import YaAIMeterCore
 
 enum MenuBarContent: String, CaseIterable, Identifiable {
-    case percentRemaining, timeToReset, iconOnly
+    case percentRemaining, timeToReset, combined, iconOnly
     var id: String { rawValue }
     var label: String {
         switch self {
         case .percentRemaining: return "% remaining"
         case .timeToReset: return "Time to reset"
+        case .combined: return "% + time"
         case .iconOnly: return "Icon only"
         }
     }
@@ -999,7 +1018,6 @@ enum MenuBarContent: String, CaseIterable, Identifiable {
 struct YaAIMeterApp: App {
     @StateObject private var store = Store(provider: ClaudeOAuthUsageProvider())
     @AppStorage("menuBarContent") private var menuBarContentRaw = MenuBarContent.percentRemaining.rawValue
-    @AppStorage("refreshSeconds") private var refreshSeconds = 90.0
 
     init() { NSApplication.shared.setActivationPolicy(.accessory) }
 
@@ -1042,13 +1060,13 @@ struct MenuBarLabelView: View {
 
     private var labelText: String? {
         guard content != .iconOnly, let w = fiveHour else { return nil }
+        let pct = sessionRemaining(utilization: w.utilization)
+        let time = countdownString(seconds: w.resetsAt.timeIntervalSinceNow)
         switch content {
-        case .percentRemaining:
-            return "\(sessionRemaining(utilization: w.utilization))%"
-        case .timeToReset:
-            return countdownString(seconds: w.resetsAt.timeIntervalSinceNow)
-        case .iconOnly:
-            return nil
+        case .percentRemaining: return "\(pct)%"
+        case .timeToReset: return time
+        case .combined: return "\(pct)% · \(time)"
+        case .iconOnly: return nil
         }
     }
 }
@@ -1093,10 +1111,9 @@ struct DropdownView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            switch store.state {
-            case .idle, .loading where snapshot == nil:
+            if snapshot == nil, store.lastError == nil {
                 ProgressView().frame(maxWidth: .infinity)
-            default:
+            } else {
                 content
             }
             if let err = store.lastError { errorBanner(err) }
@@ -1117,23 +1134,30 @@ struct DropdownView: View {
         return nil
     }
 
+    // TimelineView re-renders every 30s while the popover is open (and stops when it
+    // closes), so the "Resets in …" countdowns advance without re-fetching — the 30s
+    // countdown timer the spec requires, with near-zero idle cost.
     @ViewBuilder private var content: some View {
         if let snap = snapshot {
-            if let w = snap.fiveHour { section("Session 5h", utilization: w.utilization, reset: w.resetsAt) }
-            if let w = snap.sevenDay {
-                section("Weekly (7d)", utilization: w.utilization, reset: w.resetsAt)
-                if let pace = snap.pace { Text("Pace: \(paceText(pace))").font(.caption) }
+            TimelineView(.periodic(from: .now, by: 30)) { ctx in
+                VStack(alignment: .leading, spacing: 12) {
+                    if let w = snap.fiveHour { section("Session 5h", utilization: w.utilization, reset: w.resetsAt, now: ctx.date) }
+                    if let w = snap.sevenDay {
+                        section("Weekly (7d)", utilization: w.utilization, reset: w.resetsAt, now: ctx.date)
+                        if let pace = snap.pace { Text("Pace: \(paceText(pace))").font(.caption) }
+                    }
+                    if let extra = snap.extraUsage { extraSection(extra) }
+                    Text("Updated \(snap.fetchedAt, style: .relative) ago").font(.caption2).foregroundStyle(.secondary)
+                }
             }
-            if let extra = snap.extraUsage { extraSection(extra) }
-            Text("Updated \(snap.fetchedAt, style: .relative) ago").font(.caption2).foregroundStyle(.secondary)
         }
     }
 
-    private func section(_ title: String, utilization: Double, reset: Date) -> some View {
+    private func section(_ title: String, utilization: Double, reset: Date, now: Date) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack { Text(title).bold(); Spacer(); Text("\(Int(utilization))%") }
             ProgressView(value: min(utilization, 100), total: 100)
-            Text("Resets in \(countdownString(seconds: reset.timeIntervalSinceNow))")
+            Text("Resets in \(countdownString(seconds: reset.timeIntervalSince(now)))")
                 .font(.caption).foregroundStyle(.secondary)
         }
     }
@@ -1177,12 +1201,14 @@ struct DropdownView: View {
 `Sources/YaAIMeter/SettingsView.swift`:
 ```swift
 import SwiftUI
+import ServiceManagement
 import YaAIMeterCore
 
 struct SettingsView: View {
     @ObservedObject var store: Store
     @AppStorage("menuBarContent") private var menuBarContentRaw = MenuBarContent.percentRemaining.rawValue
     @AppStorage("refreshSeconds") private var refreshSeconds = 90.0
+    @State private var launchAtLogin = (SMAppService.mainApp.status == .enabled)
 
     var body: some View {
         Form {
@@ -1192,6 +1218,10 @@ struct SettingsView: View {
             Slider(value: $refreshSeconds, in: 30...600, step: 30) {
                 Text("Refresh interval: \(Int(refreshSeconds))s")
             }
+            Toggle("Launch at login", isOn: $launchAtLogin)
+                .onChange(of: launchAtLogin) { _, on in
+                    try? on ? SMAppService.mainApp.register() : SMAppService.mainApp.unregister()
+                }
             LabeledContent("Token") { Text(tokenStatus) }
         }
         .padding(20)
@@ -1207,6 +1237,11 @@ struct SettingsView: View {
     }
 }
 ```
+
+> **Note:** `SMAppService.mainApp` only registers successfully when the executable
+> runs as a proper `.app` bundle (see Task 12 packaging). Under `swift run` during
+> development the toggle is shown but `register()` may no-op/throw — that is expected
+> until the app is packaged.
 
 - [ ] **Step 3: Build and launch**
 
@@ -1227,9 +1262,9 @@ git commit -m "feat: add dropdown and settings views"
 **Files:**
 - Modify: `Sources/YaAIMeter/YaAIMeterApp.swift`
 
-- [ ] **Step 1: Add periodic + countdown refresh**
+- [ ] **Step 1: Add periodic fetch loop**
 
-In `DropdownView`, the `.task { await store.refresh() }` already refreshes on open. Add a periodic refresh driven by the stored interval and a 30s countdown re-render while visible. Modify the `.task` modifier on `DropdownView`'s body:
+The 30s countdown re-render is already handled by the `TimelineView` added in Task 10. This step adds the *data fetch* loop driven by the stored interval. Replace the `.task { await store.refresh() }` modifier on `DropdownView`'s body with:
 
 ```swift
 .task(id: "refresh-loop") {
@@ -1273,20 +1308,44 @@ git commit -m "feat: add periodic refresh loop"
 
 ---
 
-## Task 12: README & .app packaging note
+## Task 12: README & .app packaging
 
 **Files:**
 - Create: `README.md`
+- Create: `scripts/package_app.sh`
+- Create: `Resources/Info.plist`
 
-- [ ] **Step 1: Write the README**
+- [ ] **Step 1: Add an Info.plist for the bundle**
 
-Document: what the app does, that it requires being logged into Claude Code (`claude login`), how to build (`swift build -c release`), how to run (`swift run YaAIMeter`), and a note that the OAuth usage endpoint is unofficial/beta. Mention the provider abstraction as the extension point for future services (OpenAI, etc.).
+`Resources/Info.plist` with `LSUIElement` = `true` (no Dock icon), `CFBundleIdentifier`,
+`CFBundleName`, `CFBundleExecutable` = `YaAIMeter`, `LSMinimumSystemVersion` = `13.0`.
 
-- [ ] **Step 2: Commit**
+- [ ] **Step 2: Add a packaging script**
+
+`scripts/package_app.sh`: `swift build -c release`, then assemble
+`YaAIMeter.app/Contents/{MacOS,Info.plist}` by copying the release binary into
+`MacOS/` and the plist into `Contents/`. This `.app` is what enables
+`SMAppService` (launch at login) and a stable bundle identity.
+
+- [ ] **Step 3: Write the README**
+
+Document: what the app does, that it requires being logged into Claude Code
+(`claude login`); dev run (`swift run YaAIMeter`); release packaging
+(`scripts/package_app.sh` → `YaAIMeter.app`); the note that launch-at-login needs
+the packaged `.app`; a note that the OAuth usage endpoint is unofficial/beta. Mention
+the provider abstraction as the extension point for future services (OpenAI, etc.).
+
+- [ ] **Step 4: Verify the packaged app**
+
+Run: `bash scripts/package_app.sh && open YaAIMeter.app`
+Expected: menu-bar item appears, no Dock icon; toggling "Launch at login" in Settings
+now succeeds.
+
+- [ ] **Step 5: Commit**
 
 ```bash
-git add README.md
-git commit -m "docs: add README"
+git add README.md scripts Resources
+git commit -m "docs: add README and .app packaging"
 ```
 
 ---
