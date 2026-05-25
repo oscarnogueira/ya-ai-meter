@@ -2,13 +2,15 @@ import SwiftUI
 import YaAIMeterCore
 
 enum MenuBarContent: String, CaseIterable, Identifiable {
-    case percentRemaining, timeToReset, combined, iconOnly
+    case percentRemaining, percentConsumed, timeToReset, combined, combinedConsumed, iconOnly
     var id: String { rawValue }
     var label: String {
         switch self {
         case .percentRemaining: return "% remaining"
+        case .percentConsumed: return "% consumed"
         case .timeToReset: return "Time to reset"
-        case .combined: return "% + time"
+        case .combined: return "% remaining + time"
+        case .combinedConsumed: return "% consumed + time"
         case .iconOnly: return "Icon only"
         }
     }
