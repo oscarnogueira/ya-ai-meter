@@ -1,5 +1,6 @@
-.DS_Store
-build/
-DerivedData/
 *.xcuserstate
+.DS_Store
+.build/
+DerivedData/
 YaAIMeter.app/
+build/
