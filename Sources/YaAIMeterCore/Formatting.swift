@@ -12,6 +12,15 @@ public func usageColor(remaining: Double) -> UsageColor {
     return .red
 }
 
+/// Formats a monetary amount with the given ISO currency code (e.g. "USD", "BRL"),
+/// falling back to USD when the code is missing.
+public func formatCurrency(_ amount: Double, code: String?) -> String {
+    let f = NumberFormatter()
+    f.numberStyle = .currency
+    f.currencyCode = code ?? "USD"
+    return f.string(from: NSNumber(value: amount)) ?? String(format: "%.2f", amount)
+}
+
 /// Compact countdown: "2h14" under a day, "3d 4h" for a day or more, "now" if elapsed.
 public func countdownString(seconds: TimeInterval) -> String {
     if seconds <= 0 { return "now" }

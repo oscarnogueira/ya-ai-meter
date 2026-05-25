@@ -59,7 +59,7 @@ struct MenuBarLabelView: View {
             lines.append(weekly)
         }
         if let e = snap.extraUsage {
-            lines.append(String(format: "Extra usage: $%.2f", e.usedDollars))
+            lines.append("Extra usage: \(formatCurrency(e.used, code: e.currency))")
         }
         return lines.isEmpty ? "ya-ai-meter" : lines.joined(separator: "\n")
     }

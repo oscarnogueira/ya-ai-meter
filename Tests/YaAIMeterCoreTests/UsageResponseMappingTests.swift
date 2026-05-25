@@ -13,8 +13,9 @@ final class UsageResponseMappingTests: XCTestCase {
         let snap = try UsageResponse.decode(try load("normal")).toSnapshot(now: fixedNow)
         XCTAssertEqual(snap.fiveHour?.utilization, 33)
         XCTAssertEqual(snap.sevenDay?.utilization, 81)
-        XCTAssertEqual(snap.extraUsage?.usedDollars, 12.40)
-        XCTAssertEqual(snap.extraUsage?.limitDollars, 50.0)
+        XCTAssertEqual(snap.extraUsage?.used, 12.40)
+        XCTAssertEqual(snap.extraUsage?.limit, 50.0)
+        XCTAssertEqual(snap.extraUsage?.currency, "BRL")
         XCTAssertNotNil(snap.pace)   // ~79% elapsed, within guard => pace computed
     }
 
@@ -25,8 +26,18 @@ final class UsageResponseMappingTests: XCTestCase {
 
     func test_extraEnabledNoLimit_yieldsNilLimit() throws {
         let snap = try UsageResponse.decode(try load("extra_no_limit")).toSnapshot(now: fixedNow)
-        XCTAssertEqual(snap.extraUsage?.usedDollars, 3.50)
-        XCTAssertNil(snap.extraUsage?.limitDollars)
+        XCTAssertEqual(snap.extraUsage?.used, 3.50)
+        XCTAssertNil(snap.extraUsage?.limit)
+    }
+
+    func test_extraNullUtilization_derivedFromUsedAndLimit() throws {
+        // The live payload sends utilization: null with a limit present.
+        let json = #"{"extra_usage":{"is_enabled":true,"monthly_limit":1000,"used_credits":250,"utilization":null,"currency":"USD"}}"#
+        let snap = try UsageResponse.decode(Data(json.utf8)).toSnapshot(now: fixedNow)
+        XCTAssertEqual(snap.extraUsage?.used, 2.5)
+        XCTAssertEqual(snap.extraUsage?.limit, 10.0)
+        XCTAssertEqual(snap.extraUsage?.utilization ?? -1, 25, accuracy: 0.001)
+        XCTAssertEqual(snap.extraUsage?.currency, "USD")
     }
 
     func test_missingSevenDay_yieldsNilWindowAndNilPace() throws {

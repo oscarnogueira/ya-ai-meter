@@ -87,10 +87,10 @@ struct DropdownView: View {
         VStack(alignment: .leading, spacing: 4) {
             HStack {
                 Text("Extra usage").bold(); Spacer()
-                Text(String(format: "$%.2f", e.usedDollars))
+                Text(formatCurrency(e.used, code: e.currency))
             }
-            if let limit = e.limitDollars {
-                Text(String(format: "of $%.2f", limit)).font(.caption).foregroundStyle(.secondary)
+            if let limit = e.limit {
+                Text("of \(formatCurrency(limit, code: e.currency))").font(.caption).foregroundStyle(.secondary)
                 ProgressView(value: min(e.utilization, 100), total: 100)
             }
         }

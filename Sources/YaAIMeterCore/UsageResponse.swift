@@ -7,6 +7,7 @@ struct UsageResponse: Decodable {
         let monthly_limit: Double?   // cents
         let used_credits: Double?    // cents
         let utilization: Double?
+        let currency: String?        // ISO code, e.g. "USD", "BRL"
     }
     struct ErrorBody: Decodable { let message: String? }
 
@@ -42,12 +43,12 @@ struct UsageResponse: Decodable {
         let seven = window(seven_day)
         let extra: ExtraUsage? = {
             guard let e = extra_usage, e.is_enabled == true else { return nil }
+            let used = (e.used_credits ?? 0) / 100
             let limitCents = e.monthly_limit ?? 0
-            return ExtraUsage(
-                usedDollars: (e.used_credits ?? 0) / 100,
-                limitDollars: limitCents > 0 ? limitCents / 100 : nil,
-                utilization: e.utilization ?? 0
-            )
+            let limit = limitCents > 0 ? limitCents / 100 : nil
+            // utilization may be null in the payload; derive it from used/limit.
+            let util = e.utilization ?? (limit.map { $0 > 0 ? used / $0 * 100 : 0 } ?? 0)
+            return ExtraUsage(used: used, limit: limit, utilization: util, currency: e.currency)
         }()
         let pace = seven.flatMap {
             computePace(utilization: $0.utilization, resetsAt: $0.resetsAt, now: now,

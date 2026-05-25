@@ -26,13 +26,15 @@ public struct UsageSnapshot: Equatable, Sendable {
 }
 
 public struct ExtraUsage: Equatable, Sendable {
-    public let usedDollars: Double
-    public let limitDollars: Double?   // nil when monthly_limit is null/0
-    public let utilization: Double     // drives the bar fill when limitDollars != nil
-    public init(usedDollars: Double, limitDollars: Double?, utilization: Double) {
-        self.usedDollars = usedDollars
-        self.limitDollars = limitDollars
+    public let used: Double
+    public let limit: Double?          // nil when monthly_limit is null/0
+    public let utilization: Double     // drives the bar fill when limit != nil
+    public let currency: String?       // ISO code from the payload (e.g. "USD", "BRL")
+    public init(used: Double, limit: Double?, utilization: Double, currency: String?) {
+        self.used = used
+        self.limit = limit
         self.utilization = utilization
+        self.currency = currency
     }
 }
 
