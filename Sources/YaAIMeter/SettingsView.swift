@@ -112,14 +112,13 @@ private struct PacingSettingsView: View {
 private struct AboutView: View {
     private var version: String {
         let v = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String
-        return v ?? "0.1.1"
+        return v ?? "0.1.2"
     }
 
     var body: some View {
         VStack(spacing: 10) {
-            Image(systemName: "gauge.with.dots.needle.50percent")
-                .font(.system(size: 44))
-                .foregroundStyle(.tint)
+            GaugeIcon()
+                .frame(width: 56, height: 56)
             Text("ya-ai-meter").font(.title2).bold()
             Text("Yet Another AI Meter").font(.subheadline).foregroundStyle(.secondary)
             Text("Version \(version)").font(.caption).foregroundStyle(.secondary)

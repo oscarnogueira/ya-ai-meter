@@ -22,3 +22,5 @@ xcuserdata/
 build/
 YaAIMeter.app/
 *.dmg
+# generated from AppIcon-1024.png by scripts/make_icons.sh
+Resources/AppIcon.icns
