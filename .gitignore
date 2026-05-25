@@ -1,6 +1,24 @@
-*.xcuserstate
+# macOS
 .DS_Store
+.AppleDouble
+.LSOverride
+Icon?
+
+# Swift Package Manager
 .build/
+.swiftpm/
+Package.resolved
+
+# Xcode
 DerivedData/
-YaAIMeter.app/
+*.xcuserstate
+*.xcuserdatad/
+xcuserdata/
+*.moved-aside
+*.hmap
+*.ipa
+
+# Build / packaging artifacts
 build/
+YaAIMeter.app/
+*.dmg
