@@ -1,19 +1,21 @@
 import SwiftUI
+import AppKit
 import YaAIMeterCore
 
 struct MenuBarLabelView: View {
     @ObservedObject var store: Store
     let content: MenuBarContent
 
-    // MenuBarExtra labels must be a plain Text/Image — wrapping in containers like
-    // TimelineView can render an empty (invisible) status item. Keep it simple; the
-    // label updates whenever the store republishes (on each refresh).
+    // Render the item as a single NSImage (filling bar + text) so we control the
+    // level color — SwiftUI Text in a MenuBarExtra label is forced monochrome and
+    // wrapping the label in containers can make it invisible.
     var body: some View {
         Group {
-            if content == .iconOnly, fiveHour != nil {
-                Text("◔")
-            } else if let text = labelText(at: Date()) {
-                Text(text)
+            if let w = fiveHour {
+                Image(nsImage: MenuBarIconRenderer.image(
+                    text: labelAttributed(at: Date()),
+                    consumedFraction: w.utilization / 100,
+                    color: levelNSColor))
             } else {
                 Text("AI·–")
             }
@@ -28,6 +30,16 @@ struct MenuBarLabelView: View {
     }
 
     private var fiveHour: UsageSnapshot.Window? { snapshot?.fiveHour }
+
+    // Level color by session % remaining (green ≥50, yellow 20–50, red <20).
+    private var levelNSColor: NSColor {
+        guard let w = fiveHour else { return .labelColor }
+        switch usageColor(remaining: 100 - w.utilization) {
+        case .green:  return .systemGreen
+        case .yellow: return .systemYellow
+        case .red:    return .systemRed
+        }
+    }
 
     private var tooltip: String {
         guard let snap = snapshot else {
@@ -60,18 +72,28 @@ struct MenuBarLabelView: View {
         }
     }
 
-    private func labelText(at date: Date) -> String? {
+    // The percentage is colored by usage level; the reset time stays neutral (the
+    // standard menu-bar text color). Icon-only returns nil (bar only).
+    private func labelAttributed(at date: Date) -> NSAttributedString? {
         guard content != .iconOnly, let w = fiveHour else { return nil }
+        let font = NSFont.systemFont(ofSize: 14, weight: .medium)
+        let level = levelNSColor
+        let neutral = NSColor.labelColor
+        func part(_ s: String, _ c: NSColor) -> NSAttributedString {
+            NSAttributedString(string: s, attributes: [.font: font, .foregroundColor: c])
+        }
         let remaining = sessionRemaining(utilization: w.utilization)
         let consumed = Int(w.utilization.rounded())
         let time = countdownString(seconds: w.resetsAt.timeIntervalSince(date))
+        let out = NSMutableAttributedString()
         switch content {
-        case .percentRemaining:  return "\(remaining)%"
-        case .percentConsumed:   return "\(consumed)%"
-        case .timeToReset:       return time
-        case .combined:          return "\(remaining)% · \(time)"
-        case .combinedConsumed:  return "\(consumed)% · \(time)"
+        case .percentRemaining:  out.append(part("\(remaining)%", level))
+        case .percentConsumed:   out.append(part("\(consumed)%", level))
+        case .timeToReset:       out.append(part(time, neutral))
+        case .combined:          out.append(part("\(remaining)%", level)); out.append(part(" · \(time)", neutral))
+        case .combinedConsumed:  out.append(part("\(consumed)%", level)); out.append(part(" · \(time)", neutral))
         case .iconOnly:          return nil
         }
+        return out
     }
 }
