@@ -1,27 +1,70 @@
 # ya-ai-meter
 
-A lightweight macOS menu bar app that shows your Claude subscription usage at a glance.
+**Yet Another AI Meter** — a lightweight macOS menu bar app that shows your Claude
+subscription usage at a glance, with how much is left and how long until it resets.
 
-## What it shows
+Built natively in Swift/SwiftUI with no external dependencies, so it stays small and
+has a tiny footprint.
 
-- **Session usage** — percentage of the 5-hour rolling session limit consumed
-- **Weekly usage** — percentage of the 7-day rolling window limit consumed
-- **Extra usage cost** — any overage charges accrued beyond the base plan
-- **Pace** — whether your current consumption rate is on track for the billing period
+> ⚠️ Usage data comes from an **unofficial/beta** Anthropic endpoint. See
+> [Note on the usage endpoint](#note-on-the-usage-endpoint).
 
-Data is fetched from the Anthropic OAuth usage endpoint (see note below).
+---
 
-## Requirement
+## Features
 
-You must be logged into Claude Code before running the app:
+- **Menu bar item** with a small filling bar and a number, colored by how much of
+  your **5-hour session** is left:
+  - 🟢 green ≥ 50% remaining · 🟡 yellow 20–50% · 🔴 red < 20%
+- **Customizable label** — choose what the menu bar shows:
+  `% remaining`, `% consumed`, `time to reset`, either `%` combined with the reset
+  time, or icon-only. The reset time stays neutral; only the `%` and bar are colored.
+- **Dropdown** with full detail:
+  - **Session (5h)** and **Weekly (7d)** windows, each with a usage bar.
+  - A **pace marker** on each bar — a tick showing where an even (linear) pace would
+    put you right now — plus a colored status: **Headroom**, **On track**, or **Ahead**.
+  - **Extra usage** cost (pay-as-you-go) when enabled on your account.
+- **Pacing settings** — a dedicated tab explaining the concept and letting you tune the
+  "on-track" band (±1–20 percentage points, default ±5).
+- **Auto-refresh** on a configurable interval (default 90s), running whether or not the
+  dropdown is open.
+- **Hover tooltip** summarizing session, weekly, pace, and extra usage.
+- **Launch at login** (when run as a packaged `.app`).
+- Lives only in the menu bar — no Dock icon.
+
+---
+
+## Requirements
+
+- macOS 13 (Ventura) or later.
+- **You must be logged into Claude Code:**
+
+  ```bash
+  claude login
+  ```
+
+  The app reads your OAuth token from the `Claude Code-credentials` Keychain item that
+  `claude login` creates. No login → the app shows "Log in to Claude Code".
+
+---
+
+## Install / Run
+
+### Packaged app (recommended)
 
 ```bash
-claude login
+bash scripts/package_app.sh
 ```
 
-The app reads your OAuth token from the `Claude Code-credentials` Keychain item that `claude login` creates. No token means no data.
+This runs `swift build -c release` and assembles `YaAIMeter.app` in the project root.
+Move it to `/Applications` if you want it system-wide, then open it:
 
-## Running
+```bash
+open YaAIMeter.app
+```
+
+> **Launch at login** uses `SMAppService` and only works from the packaged `.app`,
+> not from `swift run`.
 
 ### Development
 
@@ -29,17 +72,13 @@ The app reads your OAuth token from the `Claude Code-credentials` Keychain item 
 swift run YaAIMeter
 ```
 
-The app will appear in the menu bar immediately. The "Launch at login" setting in the menu **does not work** with `swift run` — it requires the packaged `.app` bundle (see below).
+The item appears in the menu bar immediately. Use this for quick iteration; note the
+"Launch at login" toggle won't take effect under `swift run`.
 
-### Release build (packaged `.app`)
+To quit: click the menu bar item and press the **power** button (or
+`osascript -e 'quit app "YaAIMeter"'`).
 
-```bash
-bash scripts/package_app.sh
-```
-
-This runs `swift build -c release`, then assembles `YaAIMeter.app` in the project root. Move it to `/Applications` if you want it available system-wide.
-
-> **Launch at login** uses `SMAppService.mainApp` and only functions when the app is run as a properly packaged `.app` bundle, not via `swift run`.
+---
 
 ## Tests
 
@@ -47,12 +86,49 @@ This runs `swift build -c release`, then assembles `YaAIMeter.app` in the projec
 swift test
 ```
 
-27 tests covering the `YaAIMeterCore` library (response parsing, error handling, session/weekly metrics computation).
+The `YaAIMeterCore` library is fully unit-tested (response decoding/mapping, credential
+parsing, pace computation and the on-track band, formatting, the provider's auth/error
+paths, and the store's cache/error behavior). UI is in the thin `YaAIMeter` executable
+target.
 
-## Note on the usage endpoint
+---
 
-The app uses Anthropic's OAuth usage API with the `anthropic-beta: oauth-2025-04-20` header. This is an unofficial/beta endpoint and its response format may change without notice. If the app stops displaying data, check whether the endpoint or token format has changed.
+## How it works
 
-## Extending
+```
+UI (SwiftUI)  ──►  Store (ObservableObject)  ──►  UsageProvider
+MenuBarExtra        refresh loop, cache,            ClaudeOAuthUsageProvider:
++ dropdown          error state                     Keychain token → /api/oauth/usage
++ settings
+```
 
-The `UsageProvider` protocol in `YaAIMeterCore` is the designed extension point. To add support for another AI service (OpenAI, Gemini, etc.), implement `UsageProvider` and wire it into the menu — no refactoring of the existing Claude integration required.
+- `YaAIMeterCore` holds all logic and is UI-free, so it runs under `swift test` with no
+  app host.
+- The provider reads the OAuth token from the Keychain and calls
+  `GET https://api.anthropic.com/api/oauth/usage` with the
+  `anthropic-beta: oauth-2025-04-20` header.
+- Pace compares actual utilization against the linear-expected pace for the window
+  (`computePace` / `expectedUtilization`), shared by the 5h and 7d windows.
+
+### Note on the usage endpoint
+
+The OAuth usage endpoint is **unofficial / beta** and its response shape may change
+without notice. The app degrades gracefully — missing fields render as "unavailable"
+rather than crashing — but if data stops appearing, the endpoint or token format may
+have changed. The single place to update mapping is `UsageResponse.toSnapshot`.
+
+---
+
+## Extending to other services
+
+The `UsageProvider` protocol in `YaAIMeterCore` is the designed extension point. To add
+another AI service (OpenAI, Gemini, …), implement `UsageProvider`, declare which metrics
+it exposes, and add it to the store — no changes to the existing Claude integration.
+
+---
+
+## License
+
+MIT © 2026 Oscar Nogueira. See [LICENSE](LICENSE).
+
+Made with ☕ and 🍊 in Winter Garden, FL.
