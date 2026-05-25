@@ -25,7 +25,7 @@ struct UsageResponse: Decodable {
         return msg.contains("expired") || msg.contains("unauthorized")
     }
 
-    func toSnapshot(now: Date) -> UsageSnapshot {
+    func toSnapshot(now: Date, paceThreshold: Double = 5) -> UsageSnapshot {
         func parseISO(_ s: String) -> Date? {
             let withFrac = ISO8601DateFormatter()
             withFrac.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
@@ -50,7 +50,7 @@ struct UsageResponse: Decodable {
             )
         }()
         let pace = seven.flatMap {
-            computePace(sevenDayUtilization: $0.utilization, resetsAt: $0.resetsAt, now: now)
+            computePace(sevenDayUtilization: $0.utilization, resetsAt: $0.resetsAt, now: now, threshold: paceThreshold)
         }
         return UsageSnapshot(
             fiveHour: window(five_hour),

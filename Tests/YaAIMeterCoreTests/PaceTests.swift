@@ -43,4 +43,22 @@ final class PaceTests: XCTestCase {
         XCTAssertEqual(computePace(sevenDayUtilization: 55, resetsAt: reset, now: n), .onTrack)
         XCTAssertEqual(computePace(sevenDayUtilization: 45, resetsAt: reset, now: n), .onTrack)
     }
+
+    func test_expectedWeeklyUtilization_tracksElapsedFraction() {
+        let reset = Date(timeIntervalSince1970: 1_000_000)
+        XCTAssertEqual(expectedWeeklyUtilization(resetsAt: reset, now: now(fractionElapsed: 0.5, reset: reset)), 50, accuracy: 0.001)
+        XCTAssertEqual(expectedWeeklyUtilization(resetsAt: reset, now: now(fractionElapsed: 0.25, reset: reset)), 25, accuracy: 0.001)
+        // clamps outside the window
+        XCTAssertEqual(expectedWeeklyUtilization(resetsAt: reset, now: now(fractionElapsed: -0.2, reset: reset)), 0, accuracy: 0.001)
+        XCTAssertEqual(expectedWeeklyUtilization(resetsAt: reset, now: now(fractionElapsed: 1.5, reset: reset)), 100, accuracy: 0.001)
+    }
+
+    func test_customThreshold_widensOnTrackBand() {
+        // At 50% elapsed (expected 50), utilization 58 => diff +8.
+        // Default band (5) => ahead; widened band (10) => onTrack.
+        let reset = Date(timeIntervalSince1970: 1_000_000)
+        let n = now(fractionElapsed: 0.5, reset: reset)
+        XCTAssertEqual(computePace(sevenDayUtilization: 58, resetsAt: reset, now: n), .ahead(8))
+        XCTAssertEqual(computePace(sevenDayUtilization: 58, resetsAt: reset, now: n, threshold: 10), .onTrack)
+    }
 }

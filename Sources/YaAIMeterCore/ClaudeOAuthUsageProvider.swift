@@ -5,14 +5,20 @@ public struct ClaudeOAuthUsageProvider: UsageProvider {
     private let session: URLSession
     private let store: CredentialStore
     private let now: @Sendable () -> Date
+    private let paceThreshold: @Sendable () -> Double
     private let endpoint = URL(string: "https://api.anthropic.com/api/oauth/usage")!
 
     public init(session: URLSession = .shared,
                 store: CredentialStore = KeychainCredentialStore(),
-                now: @escaping @Sendable () -> Date = { Date() }) {
+                now: @escaping @Sendable () -> Date = { Date() },
+                paceThreshold: @escaping @Sendable () -> Double = {
+                    let v = UserDefaults.standard.double(forKey: "paceThreshold")
+                    return v > 0 ? v : 5
+                }) {
         self.session = session
         self.store = store
         self.now = now
+        self.paceThreshold = paceThreshold
     }
 
     public func fetch() async throws -> UsageSnapshot {
@@ -35,6 +41,6 @@ public struct ClaudeOAuthUsageProvider: UsageProvider {
 
         let parsed = try UsageResponse.decode(data)
         if parsed.indicatesExpiredToken { throw UsageError.tokenExpired }
-        return parsed.toSnapshot(now: now())
+        return parsed.toSnapshot(now: now(), paceThreshold: paceThreshold())
     }
 }
