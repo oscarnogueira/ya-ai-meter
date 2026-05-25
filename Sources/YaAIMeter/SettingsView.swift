@@ -1,4 +1,5 @@
 import SwiftUI
+import AppKit
 import ServiceManagement
 import YaAIMeterCore
 
@@ -9,10 +10,25 @@ struct SettingsView: View {
         TabView {
             GeneralSettingsView(store: store)
                 .tabItem { Label("General", systemImage: "gearshape") }
+            PacingSettingsView()
+                .tabItem { Label("Pacing", systemImage: "speedometer") }
             AboutView()
                 .tabItem { Label("About", systemImage: "info.circle") }
         }
-        .frame(width: 380)
+        .frame(width: 480, height: 460)
+        .onAppear(perform: bringToFront)
+    }
+
+    // Accessory apps open the Settings window behind other apps; pull it forward.
+    private func bringToFront() {
+        NSApp.activate(ignoringOtherApps: true)
+        DispatchQueue.main.async {
+            let settings = NSApp.windows.first {
+                $0.identifier?.rawValue == "com_apple_SwiftUI_Settings_window"
+            }
+            (settings ?? NSApp.keyWindow)?.makeKeyAndOrderFront(nil)
+            settings?.orderFrontRegardless()
+        }
     }
 }
 
@@ -44,6 +60,52 @@ private struct GeneralSettingsView: View {
         case .notLoggedIn: return "Not logged in"
         case .tokenExpired: return "Expired — run `claude login`"
         default: return "OK"
+        }
+    }
+}
+
+private struct PacingSettingsView: View {
+    @AppStorage("paceThreshold") private var paceThreshold = 5.0
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                Text("What is pacing?")
+                    .font(.headline)
+                Text("Pacing compares how much of your **weekly** limit you've used against how much time has passed. If half the week is gone, \"on pace\" means you've used about half your limit.")
+                    .font(.callout).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                VStack(alignment: .leading, spacing: 10) {
+                    legend(color: .green, title: "Headroom",
+                           desc: "Using less than expected — you have room to spare.")
+                    legend(color: .secondary, title: "On track",
+                           desc: "Using about as expected for this point in the week.")
+                    legend(color: .red, title: "Ahead",
+                           desc: "Using faster than expected — you may run out early.")
+                }
+
+                Divider()
+
+                Text("On-track band: ±\(Int(paceThreshold)) pp")
+                    .font(.headline)
+                Slider(value: $paceThreshold, in: 1...20, step: 1)
+                Text("How far from the expected pace still counts as \"on track\", in percentage points. A wider band means you'll only see \"headroom\" or \"ahead\" for bigger deviations. Default is ±5.")
+                    .font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(20)
+        }
+    }
+
+    private func legend(color: Color, title: String, desc: String) -> some View {
+        HStack(alignment: .top, spacing: 8) {
+            Circle().fill(color).frame(width: 10, height: 10).padding(.top, 4)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title).font(.callout).bold()
+                Text(desc).font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
 }
