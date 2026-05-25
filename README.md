@@ -6,6 +6,10 @@ subscription usage at a glance, with how much is left and how long until it rese
 Built natively in Swift/SwiftUI with no external dependencies, so it stays small and
 has a tiny footprint.
 
+<p align="center">
+  <img src="assets/dropdown.png" alt="ya-ai-meter dropdown" width="420">
+</p>
+
 > ⚠️ Usage data comes from an **unofficial/beta** Anthropic endpoint. See
 > [Note on the usage endpoint](#note-on-the-usage-endpoint).
 
