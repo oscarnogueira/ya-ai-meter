@@ -5,8 +5,8 @@
 
 ## Summary
 
-A lightweight macOS menu bar app that shows how much of the current AI-service
-usage quota has been consumed and how long until it renews. v1 targets Claude
+A lightweight macOS menu bar app that shows the current AI-service usage quota
+and how long until it renews. v1 targets Claude
 (Anthropic) subscription usage. The architecture is provider-based so additional
 services (OpenAI, Gemini, …) can be added later without refactoring.
 
@@ -41,6 +41,9 @@ The OAuth access token is read from the macOS Keychain:
 
 - Service: `Claude Code-credentials`
 - JSON field: `.claudeAiOauth.accessToken`
+- Expiry field (if present): `.claudeAiOauth.expiresAt` — read to detect local
+  expiry before calling the API (see Error handling). The app does **not** refresh
+  tokens; on expiry it prompts the user to run `claude login`.
 
 This returns the real subscription utilization numbers — no log parsing and no
 manual quota-cap configuration required.
@@ -65,9 +68,11 @@ manual quota-cap configuration required.
 ### Caveat
 
 The endpoint is beta / undocumented (`anthropic-beta: oauth-2025-04-20`) and may
-change. It is what Claude Code uses, so it is stable in practice. It reads only
-the user's own usage with the user's own token (no ToS concern for personal use).
-The app must degrade gracefully if the response shape changes.
+change without notice (it is the same one Claude Code uses, which is the rationale
+for relying on it — not a stability guarantee). It reads only the user's own usage
+with the user's own token (no ToS concern for personal use). **Requirement:** the
+app must degrade gracefully if the response shape changes (see Missing/partial
+fields and Error handling).
 
 ## Architecture
 
@@ -123,31 +128,48 @@ avoids a refactor later.
 ```swift
 struct UsageSnapshot {
     struct Window { let utilization: Double; let resetsAt: Date }   // 0...100
-    let fiveHour: Window
-    let sevenDay: Window
+    let fiveHour: Window?         // nil if field missing/null in response
+    let sevenDay: Window?         // nil if field missing/null in response
     let extraUsage: ExtraUsage?   // nil when is_enabled == false
-    let pace: Pace                // derived
+    let pace: Pace?               // derived; nil when sevenDay absent or guard active
     let fetchedAt: Date
 }
 
-struct ExtraUsage { let usedDollars: Double; let limitDollars: Double; let utilization: Double }
+struct ExtraUsage { let usedDollars: Double; let limitDollars: Double?; let utilization: Double }
 
 enum Pace { case ahead(Double), onTrack, headroom(Double) }   // diff in percentage points
 ```
 
+**Missing/partial fields.** `fiveHour` and `sevenDay` are optional. If a window is
+absent or its `resets_at` is null, that section renders an "unavailable" state and
+the menu-bar label falls back to the next available metric (or icon-only if none).
+Pace is `nil` when `sevenDay` is absent. A missing window never blocks rendering
+the others.
+
 ### Pace calculation
 
-For the 7-day window:
+**Invariant:** the weekly window length is exactly 7 days (604800 s). `resets_at`
+is treated as `windowStart + 7 days`. If a future API change makes the window
+length non-constant, this formula must be revisited.
 
 ```
-elapsed   = now - (sevenDay.resetsAt - 7 days)
-expected  = elapsed / 604800 * 100         // linear %
-diff      = sevenDay.utilization - expected
+windowStart = sevenDay.resetsAt - 7 days
+elapsed     = now - windowStart
+fraction    = elapsed / 604800            // 0...1
+expected    = fraction * 100              // linear %
+diff        = sevenDay.utilization - expected
 ```
+
+**Boundary guard (avoids spurious signals near reset / near end):** pace is `nil`
+(not displayed) when `fraction < 0.05` or `fraction > 0.95`. Within the guarded
+range:
 
 - `diff > 5`  → `.ahead(diff)`  — burning faster than linear
 - `diff < -5` → `.headroom(-diff)`
 - else        → `.onTrack`
+
+The guard makes the ±5pp thresholds meaningful and testable; without it, a small
+burst right after reset (`expected ≈ 0`) would always read `.ahead`.
 
 ### KeychainReader
 
@@ -159,15 +181,23 @@ diff      = sevenDay.utilization - expected
 
 - Holds latest good `UsageSnapshot` (cache survives transient errors).
 - Refresh on: app launch, dropdown open, and a configurable timer (default 60–120 s).
-- A separate lightweight timer recomputes "time until reset" (clock advances even
-  without new data).
+- On dropdown open: render the cached snapshot immediately (non-blocking), kick off
+  a refresh, update in place when it returns. `fetchedAt` drives a "updated Xm ago"
+  / stale indicator in the dropdown footer.
+- A separate timer (ticks every 30 s) recomputes the "Resets in …" countdown labels
+  from the cached `resets_at` — clock advances without re-fetching. 30 s keeps idle
+  CPU near zero while keeping the countdown visibly fresh.
 
 ## UI
 
 ### Menu bar label (always visible)
 
 - Default: `◔ 67%` where `% remaining = 100 - five_hour.utilization`.
-- Color: green > 50%, yellow 20–50%, red < 20%.
+- **Convention:** the menu-bar label shows *remaining* (glance value: "how much
+  is left"); dropdown progress bars show *utilization/consumed*. This inversion is
+  deliberate and the only place "remaining" is used — bars and Settings labels all
+  use consumed %.
+- Color (by % remaining): `>= 50` green, `20–<50` yellow, `< 20` red.
 - Customizable in Settings: `% remaining` / `time to reset` / `icon only` / combined.
 
 ### Dropdown (`.menuBarExtraStyle(.window)`)
@@ -189,7 +219,8 @@ diff      = sevenDay.utilization - expected
 ```
 
 - Progress bars per section.
-- Extra-usage section hidden when `is_enabled == false`.
+- Extra-usage section hidden when `is_enabled == false`. When enabled but
+  `monthly_limit` is null/0, show only the used amount (no "of $X" line, no bar).
 - Rendered as a list of provider sections (forward-compat with OpenAI/etc.).
 
 ### Settings (`Settings` scene)
@@ -204,7 +235,8 @@ diff      = sevenDay.utilization - expected
 | Condition | Behavior |
 |-----------|----------|
 | No Keychain credential | "Log in to Claude Code" state |
-| 401 / `error` "expired"/"unauthorized" | "Token expired" state + hint to run `claude login`; keep last good snapshot |
+| Local `expiresAt` in the past | Skip the API call, show "Token expired" + hint to run `claude login` |
+| HTTP 401 (or response `error` "expired"/"unauthorized") | "Token expired" state + hint to run `claude login`; keep last good snapshot. No automatic token refresh in v1. |
 | Network error | Error badge on section; keep last good snapshot |
 | Unexpected response shape | Log, show stale data, do not crash |
 
@@ -215,10 +247,12 @@ The app is `LSUIElement` (no Dock icon), opens no window until clicked. Target:
 
 - **Provider mapping:** `URLProtocol` mock for `/api/oauth/usage` responses; assert
   JSON → `UsageSnapshot` mapping. Fixtures: normal, `extra_usage` disabled,
-  token-expired error, malformed/unknown fields.
+  `extra_usage` enabled with null `monthly_limit`, missing `seven_day`, null
+  `resets_at`, token-expired error, malformed/unknown fields.
 - **Pace:** deterministic tests with an injected clock — ahead / on-track / headroom
-  boundaries.
-- **KeychainReader:** parsing of the credentials JSON (valid, missing field).
+  boundaries (±5pp) **and** the guard boundaries (`fraction` < 0.05 and > 0.95 → nil).
+- **KeychainReader:** parsing of the credentials JSON (valid, missing token field,
+  expired `expiresAt`, missing `expiresAt`).
 - **UI:** smoke test of `utilization → color` and `% remaining` computation.
 
 ## Out of scope (v1)
