@@ -50,7 +50,8 @@ struct UsageResponse: Decodable {
             )
         }()
         let pace = seven.flatMap {
-            computePace(sevenDayUtilization: $0.utilization, resetsAt: $0.resetsAt, now: now, threshold: paceThreshold)
+            computePace(utilization: $0.utilization, resetsAt: $0.resetsAt, now: now,
+                        windowLength: weeklyWindowLength, threshold: paceThreshold)
         }
         return UsageSnapshot(
             fiveHour: window(five_hour),
