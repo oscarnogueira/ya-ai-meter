@@ -4,6 +4,7 @@ import YaAIMeterCore
 
 struct DropdownView: View {
     @ObservedObject var store: Store
+    @AppStorage("refreshSeconds") private var refreshSeconds = 90.0
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -22,7 +23,13 @@ struct DropdownView: View {
         }
         .padding(12)
         .frame(width: 280)
-        .task { await store.refresh() }
+        .task(id: "refresh-loop") {
+            await store.refresh()
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(refreshSeconds))
+                await store.refresh()
+            }
+        }
     }
 
     private var snapshot: UsageSnapshot? {
