@@ -17,8 +17,9 @@ struct DropdownView: View {
             Divider()
             HStack {
                 Button("Settings") { openSettingsWindow() }
-                Spacer()
                 Button("Refresh") { Task { await store.refresh() } }
+                Spacer()
+                Button("Quit") { NSApp.terminate(nil) }
             }
         }
         .padding(12)
