@@ -112,7 +112,7 @@ private struct PacingSettingsView: View {
 private struct AboutView: View {
     private var version: String {
         let v = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String
-        return v ?? "0.1.0"
+        return v ?? "0.1.1"
     }
 
     var body: some View {
