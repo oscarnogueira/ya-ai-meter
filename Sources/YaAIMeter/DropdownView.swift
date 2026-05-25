@@ -4,7 +4,6 @@ import YaAIMeterCore
 
 struct DropdownView: View {
     @ObservedObject var store: Store
-    @AppStorage("refreshSeconds") private var refreshSeconds = 90.0
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -15,22 +14,26 @@ struct DropdownView: View {
             }
             if let err = store.lastError { errorBanner(err) }
             Divider()
-            HStack {
-                Button("Settings") { openSettingsWindow() }
-                Button("Refresh") { Task { await store.refresh() } }
+            HStack(spacing: 14) {
+                if #available(macOS 14, *) {
+                    SettingsLink { Image(systemName: "gearshape") }
+                        .help("Settings")
+                } else {
+                    Button { openSettingsWindow() } label: { Image(systemName: "gearshape") }
+                        .help("Settings")
+                }
+                Button { Task { await store.refresh() } } label: {
+                    Image(systemName: "arrow.clockwise")
+                }
+                .help("Refresh")
                 Spacer()
                 Button("Quit") { NSApp.terminate(nil) }
             }
+            .buttonStyle(.borderless)
         }
         .padding(12)
         .frame(width: 280)
-        .task(id: refreshSeconds) {
-            await store.refresh()
-            while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(refreshSeconds))
-                await store.refresh()
-            }
-        }
+        .task { await store.refresh() }   // immediate refresh when the dropdown opens
     }
 
     private var snapshot: UsageSnapshot? {
@@ -97,14 +100,10 @@ struct DropdownView: View {
         }
     }
 
-    // SettingsLink is macOS 14+; use the AppKit action for macOS 13+ compatibility.
+    // Fallback for macOS 13 (SettingsLink is 14+). Activate first so the window
+    // can become key, then send the standard settings action.
     private func openSettingsWindow() {
-        let selector = if #available(macOS 14, *) {
-            Selector(("showSettingsWindow:"))
-        } else {
-            Selector(("showPreferencesWindow:"))
-        }
-        NSApp.sendAction(selector, to: nil, from: nil)
         NSApp.activate(ignoringOtherApps: true)
+        NSApp.sendAction(Selector(("showPreferencesWindow:")), to: nil, from: nil)
     }
 }
