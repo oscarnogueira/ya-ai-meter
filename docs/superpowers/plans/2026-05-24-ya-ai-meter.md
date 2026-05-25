@@ -1104,6 +1104,7 @@ git commit -m "feat: add app shell and menu bar label"
 `Sources/YaAIMeter/DropdownView.swift`:
 ```swift
 import SwiftUI
+import AppKit
 import YaAIMeterCore
 
 struct DropdownView: View {
@@ -1119,7 +1120,7 @@ struct DropdownView: View {
             if let err = store.lastError { errorBanner(err) }
             Divider()
             HStack {
-                SettingsLink { Text("Settings") }
+                Button("Settings") { openSettingsWindow() }
                 Spacer()
                 Button("Refresh") { Task { await store.refresh() } }
             }
@@ -1193,6 +1194,17 @@ struct DropdownView: View {
         case .headroom(let d): return String(format: "HEADROOM %.0f%%", d)
         }
     }
+
+    // SettingsLink is macOS 14+; use the AppKit action for macOS 13+ compatibility.
+    private func openSettingsWindow() {
+        let selector = if #available(macOS 14, *) {
+            Selector(("showSettingsWindow:"))
+        } else {
+            Selector(("showPreferencesWindow:"))
+        }
+        NSApp.sendAction(selector, to: nil, from: nil)
+        NSApp.activate(ignoringOtherApps: true)
+    }
 }
 ```
 
@@ -1246,7 +1258,7 @@ struct SettingsView: View {
 - [ ] **Step 3: Build and launch**
 
 Run: `swift build && swift run YaAIMeter &`
-Click the menu-bar item. Expected: dropdown renders sections for whichever windows the API returns; Settings opens via the Settings link. Quit the process when done.
+Click the menu-bar item. Expected: dropdown renders sections for whichever windows the API returns; the Settings button opens the Settings window. Quit the process when done.
 
 - [ ] **Step 4: Commit**
 
