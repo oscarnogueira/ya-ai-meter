@@ -1,0 +1,1 @@
+print("ya-ai-meter")
