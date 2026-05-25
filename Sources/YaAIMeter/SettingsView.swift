@@ -135,10 +135,15 @@ private struct AboutView: View {
                 .foregroundStyle(.tertiary)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.horizontal)
-            Text("Feito com ☕ e 🍊 em Winter Garden, FL")
+            Text("Made with ☕ and 🍊 in Winter Garden, FL")
                 .font(.caption2)
                 .foregroundStyle(.secondary)
                 .padding(.top, 4)
+            Link(destination: URL(string: "https://github.com/oscarnogueira/ya-ai-meter")!) {
+                Label("GitHub", systemImage: "chevron.left.forwardslash.chevron.right")
+            }
+            .font(.caption)
+            .padding(.top, 2)
         }
         .padding(24)
         .frame(maxWidth: .infinity)
