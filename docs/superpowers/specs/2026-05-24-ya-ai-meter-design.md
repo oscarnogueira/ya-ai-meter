@@ -135,7 +135,7 @@ struct UsageSnapshot {
     let fetchedAt: Date
 }
 
-struct ExtraUsage { let usedDollars: Double; let limitDollars: Double?; let utilization: Double }
+struct ExtraUsage { let usedDollars: Double; let limitDollars: Double?; let utilization: Double }  // utilization drives the bar fill when limitDollars != nil
 
 enum Pace { case ahead(Double), onTrack, headroom(Double) }   // diff in percentage points
 ```
@@ -180,13 +180,14 @@ burst right after reset (`expected ≈ 0`) would always read `.ahead`.
 ### Store
 
 - Holds latest good `UsageSnapshot` (cache survives transient errors).
-- Refresh on: app launch, dropdown open, and a configurable timer (default 60–120 s).
+- Refresh on: app launch, dropdown open, and a configurable timer (default 90 s).
 - On dropdown open: render the cached snapshot immediately (non-blocking), kick off
   a refresh, update in place when it returns. `fetchedAt` drives a "updated Xm ago"
   / stale indicator in the dropdown footer.
 - A separate timer (ticks every 30 s) recomputes the "Resets in …" countdown labels
-  from the cached `resets_at` — clock advances without re-fetching. 30 s keeps idle
-  CPU near zero while keeping the countdown visibly fresh.
+  from the cached `resets_at` — clock advances without re-fetching. It runs only
+  while the label/dropdown is visible; suspended otherwise, so idle CPU stays near
+  zero.
 
 ## UI
 
@@ -219,8 +220,9 @@ burst right after reset (`expected ≈ 0`) would always read `.ahead`.
 ```
 
 - Progress bars per section.
-- Extra-usage section hidden when `is_enabled == false`. When enabled but
-  `monthly_limit` is null/0, show only the used amount (no "of $X" line, no bar).
+- Extra-usage section hidden when `is_enabled == false`. When enabled with a
+  limit, the bar fills by `utilization`. When enabled but `monthly_limit` is
+  null/0, show only the used amount (no "of $X" line, no bar).
 - Rendered as a list of provider sections (forward-compat with OpenAI/etc.).
 
 ### Settings (`Settings` scene)
