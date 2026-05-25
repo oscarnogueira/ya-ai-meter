@@ -4,6 +4,7 @@ import YaAIMeterCore
 
 struct DropdownView: View {
     @ObservedObject var store: Store
+    @AppStorage("paceThreshold") private var paceThreshold = 5.0
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -48,9 +49,11 @@ struct DropdownView: View {
         if let snap = snapshot {
             TimelineView(.periodic(from: .now, by: 30)) { ctx in
                 VStack(alignment: .leading, spacing: 12) {
-                    if let w = snap.fiveHour { section("Session 5h", utilization: w.utilization, reset: w.resetsAt, now: ctx.date) }
+                    if let w = snap.fiveHour {
+                        pacedSection("Session 5h", window: w, windowLength: sessionWindowLength, now: ctx.date)
+                    }
                     if let w = snap.sevenDay {
-                        weeklySection(w, pace: snap.pace, now: ctx.date)
+                        pacedSection("Weekly (7d)", window: w, windowLength: weeklyWindowLength, now: ctx.date)
                     }
                     if let extra = snap.extraUsage { extraSection(extra) }
                     Text("Updated \(snap.fetchedAt, style: .relative) ago").font(.caption2).foregroundStyle(.secondary)
@@ -59,21 +62,14 @@ struct DropdownView: View {
         }
     }
 
-    private func section(_ title: String, utilization: Double, reset: Date, now: Date) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack { Text(title).bold(); Spacer(); Text("\(Int(utilization))%") }
-            ProgressView(value: min(utilization, 100), total: 100)
-            Text("Resets in \(countdownString(seconds: reset.timeIntervalSince(now)))")
-                .font(.caption).foregroundStyle(.secondary)
-        }
-    }
-
-    // Weekly section with a pace marker: the bar fill is actual usage, the tick is
-    // where an even (linear) pace would put you right now.
-    @ViewBuilder private func weeklySection(_ w: UsageSnapshot.Window, pace: Pace?, now: Date) -> some View {
-        let expected = expectedWeeklyUtilization(resetsAt: w.resetsAt, now: now)
+    // Usage section with a pace marker: the bar fill is actual usage, the tick is
+    // where an even (linear) pace would put you right now. Used for both windows.
+    @ViewBuilder private func pacedSection(_ title: String, window w: UsageSnapshot.Window, windowLength: TimeInterval, now: Date) -> some View {
+        let expected = expectedUtilization(resetsAt: w.resetsAt, now: now, windowLength: windowLength)
+        let pace = computePace(utilization: w.utilization, resetsAt: w.resetsAt, now: now,
+                               windowLength: windowLength, threshold: paceThreshold)
         VStack(alignment: .leading, spacing: 5) {
-            HStack { Text("Weekly (7d)").bold(); Spacer(); Text("\(Int(w.utilization))%") }
+            HStack { Text(title).bold(); Spacer(); Text("\(Int(w.utilization))%") }
             PaceBar(utilization: w.utilization, expected: expected, color: paceColor(pace))
                 .frame(height: 12)
             HStack(spacing: 5) {
