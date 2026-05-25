@@ -27,7 +27,8 @@ struct DropdownView: View {
                 }
                 .help("Refresh")
                 Spacer()
-                Button("Quit") { NSApp.terminate(nil) }
+                Button { NSApp.terminate(nil) } label: { Image(systemName: "power") }
+                    .help("Quit")
             }
             .buttonStyle(.borderless)
         }
@@ -49,8 +50,7 @@ struct DropdownView: View {
                 VStack(alignment: .leading, spacing: 12) {
                     if let w = snap.fiveHour { section("Session 5h", utilization: w.utilization, reset: w.resetsAt, now: ctx.date) }
                     if let w = snap.sevenDay {
-                        section("Weekly (7d)", utilization: w.utilization, reset: w.resetsAt, now: ctx.date)
-                        if let pace = snap.pace { Text("Pace: \(paceText(pace))").font(.caption) }
+                        weeklySection(w, pace: snap.pace, now: ctx.date)
                     }
                     if let extra = snap.extraUsage { extraSection(extra) }
                     Text("Updated \(snap.fetchedAt, style: .relative) ago").font(.caption2).foregroundStyle(.secondary)
@@ -65,6 +65,25 @@ struct DropdownView: View {
             ProgressView(value: min(utilization, 100), total: 100)
             Text("Resets in \(countdownString(seconds: reset.timeIntervalSince(now)))")
                 .font(.caption).foregroundStyle(.secondary)
+        }
+    }
+
+    // Weekly section with a pace marker: the bar fill is actual usage, the tick is
+    // where an even (linear) pace would put you right now.
+    @ViewBuilder private func weeklySection(_ w: UsageSnapshot.Window, pace: Pace?, now: Date) -> some View {
+        let expected = expectedWeeklyUtilization(resetsAt: w.resetsAt, now: now)
+        VStack(alignment: .leading, spacing: 5) {
+            HStack { Text("Weekly (7d)").bold(); Spacer(); Text("\(Int(w.utilization))%") }
+            PaceBar(utilization: w.utilization, expected: expected, color: paceColor(pace))
+                .frame(height: 12)
+            HStack(spacing: 5) {
+                Image(systemName: paceIcon(pace)).font(.caption2)
+                Text(paceText(pace)).font(.caption).bold()
+                Spacer()
+                Text("Resets in \(countdownString(seconds: w.resetsAt.timeIntervalSince(now)))")
+                    .font(.caption2).foregroundStyle(.secondary)
+            }
+            .foregroundStyle(paceColor(pace))
         }
     }
 
@@ -92,11 +111,30 @@ struct DropdownView: View {
         return Text(msg).font(.caption).foregroundStyle(.orange)
     }
 
-    private func paceText(_ p: Pace) -> String {
+    private func paceText(_ p: Pace?) -> String {
         switch p {
-        case .ahead(let d): return String(format: "AHEAD by %.0f%%", d)
-        case .onTrack: return "ON TRACK"
-        case .headroom(let d): return String(format: "HEADROOM %.0f%%", d)
+        case .ahead(let d):    return String(format: "Ahead by %.0f pp", d)
+        case .onTrack:         return "On track"
+        case .headroom(let d): return String(format: "Headroom %.0f pp", d)
+        case nil:              return "Too early to tell"
+        }
+    }
+
+    private func paceIcon(_ p: Pace?) -> String {
+        switch p {
+        case .ahead:    return "arrow.up.right.circle.fill"
+        case .onTrack:  return "checkmark.circle.fill"
+        case .headroom: return "arrow.down.right.circle.fill"
+        case nil:       return "clock"
+        }
+    }
+
+    private func paceColor(_ p: Pace?) -> Color {
+        switch p {
+        case .ahead:    return .red
+        case .onTrack:  return .green
+        case .headroom: return .blue
+        case nil:       return .secondary
         }
     }
 
@@ -106,4 +144,31 @@ struct DropdownView: View {
         NSApp.activate(ignoringOtherApps: true)
         NSApp.sendAction(Selector(("showPreferencesWindow:")), to: nil, from: nil)
     }
+}
+
+/// Progress bar whose fill is actual usage and whose vertical tick marks the
+/// expected (even-pace) position.
+private struct PaceBar: View {
+    let utilization: Double
+    let expected: Double
+    let color: Color
+
+    var body: some View {
+        GeometryReader { geo in
+            let width = geo.size.width
+            let fillW = width * clamp(utilization) / 100
+            let markerX = width * clamp(expected) / 100
+            ZStack(alignment: .leading) {
+                Capsule().fill(Color.secondary.opacity(0.18))
+                Capsule().fill(color.opacity(0.85)).frame(width: fillW)
+                Rectangle()                       // expected-pace marker
+                    .fill(Color.primary)
+                    .frame(width: 2)
+                    .offset(x: markerX - 1)
+                    .shadow(radius: 0.5)
+            }
+        }
+    }
+
+    private func clamp(_ v: Double) -> Double { min(max(v, 0), 100) }
 }
