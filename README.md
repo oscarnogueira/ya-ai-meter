@@ -54,7 +54,23 @@ has a tiny footprint.
 
 ## Install / Run
 
-### Packaged app (recommended)
+### Download (DMG)
+
+Grab the latest `YaAIMeter.dmg` from the [Releases](https://github.com/oscarnogueira/ya-ai-meter/releases)
+page, open it, and drag `YaAIMeter.app` to `/Applications`.
+
+The app is ad-hoc signed but **not notarized** by Apple, so macOS quarantines it on
+first launch. On macOS 15 (Sequoia) the right-click → Open shortcut no longer works;
+clear the quarantine flag once from the Terminal:
+
+```bash
+xattr -dr com.apple.quarantine /Applications/YaAIMeter.app
+```
+
+Then open it normally. (Alternatively, build from source below — local builds aren't
+quarantined.)
+
+### Build from source
 
 ```bash
 bash scripts/package_app.sh
